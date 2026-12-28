@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Score de Glasgow</title>
+<meta name="claude:search" content="Calculateur du score de Glasgow pour les soignants, adulte et jeune enfant. On cote les yeux, la réponse verbale et motrice et les pupilles, puis on suit l’évolution dans un historique.">
+<style>
+:root{--bg:#eef3f4;--card:#fff;--ink:#12303a;--mute:#566f77;--line:#cbd9dc;--acc:#0b6e75;--on:#fff;--ok:#1d7a46;--mid:#9a5b00;--bad:#b3261e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1d22;--card:#152a31;--ink:#e6f0f2;--mute:#9bb3ba;--line:#2c464e;--acc:#5cc4c9;--on:#062024;--ok:#6fd39a;--mid:#f0b556;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1d22;--card:#152a31;--ink:#e6f0f2;--mute:#9bb3ba;--line:#2c464e;--acc:#5cc4c9;--on:#062024;--ok:#6fd39a;--mid:#f0b556;--bad:#ff8a80;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:44rem;margin:auto;padding:1rem}
+h1{font-size:1.4rem;margin:.2rem 0 .8rem}h2{font-size:1.05rem;margin:1.4rem 0 .5rem}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .8rem;cursor:pointer}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button[aria-pressed=true],.main{background:var(--acc);border-color:var(--acc);color:var(--on)}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:.5rem;flex-wrap:wrap}.row>button{flex:1}
+.opts{display:grid;gap:.35rem}
+.opts button{display:flex;gap:.8rem;text-align:left;align-items:center}
+.opts b{min-width:1.6rem;font-size:1.15rem}
+#res{position:sticky;top:env(safe-area-inset-top,0px);z-index:2;background:var(--card);border:2px solid var(--c,var(--line));border-radius:12px;padding:.6rem .9rem;margin:.8rem 0;display:flex;gap:1rem;align-items:center}
+#tot{font-size:2.8rem;font-weight:800;color:var(--c,var(--mute));line-height:1;min-width:4.2rem;font-variant-numeric:tabular-nums}
+#sev{font-weight:700}#det,small,.note{color:var(--mute)}
+#alert{color:var(--bad);font-weight:700}
+li{border-bottom:1px solid var(--line);padding:.45rem 0}ul{list-style:none;padding:0;margin:0}
+textarea{width:100%;min-height:6rem;font:inherit;margin-top:.5rem;background:var(--card);color:var(--ink)}
+</style>
+</head>
+<body>
+<main>
+<h1>Score de Glasgow MH</h1>
+<div class="row" id="mode">
+<button data-m="a">Adulte et enfant de plus de 2 ans</button>
+<button data-m="p">Enfant de 2 ans ou moins</button>
+</div>
+<div id="res" role="status"><div id="tot">–</div><div><div id="sev"></div><div id="det"></div><div id="alert"></div></div></div>
+<div id="items"></div>
+<div class="row" style="margin-top:1.4rem">
+<button class="main" id="save">Enregistrer l’évaluation</button>
+<button id="clear">Effacer la cotation</button>
+</div>
+<h2>Historique du patient</h2>
+<ul id="hist"></ul>
+<div class="row" style="margin-top:.6rem"><button id="copy">Copier le compte rendu</button><button id="new">Nouveau patient</button></div>
+<div id="out"></div>
+<p class="note"><small>Cotez la meilleure réponse observée. NT : non testable (intubation, œdème des paupières, paralysie, etc.) ; le total n’est alors pas calculé. Les seuils de gravité concernent le traumatisme crânien. Cet outil aide à la cotation et ne remplace ni le jugement clinique ni les protocoles de votre service. N’y saisissez aucune donnée d’identité ; l’historique reste sur cet appareil.</small></p>
+<footer style="text-align:center;font-weight:700;padding:1rem 0">Application créée par MH</footer>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const E=["Ouverture des yeux","Y",[[4,"Spontanée"],[3,"À la voix"],[2,"À la pression (douleur)"],[1,"Aucune"]]];
+const DATA={
+a:[E,["Réponse verbale","V",[[5,"Orientée"],[4,"Confuse"],[3,"Mots inappropriés"],[2,"Sons incompréhensibles"],[1,"Aucune"]]],
+["Réponse motrice","M",[[6,"Obéit aux ordres"],[5,"Localise la douleur"],[4,"Flexion normale (retrait)"],[3,"Flexion anormale (décortication)"],[2,"Extension (décérébration)"],[1,"Aucune"]]]],
+p:[E,["Réponse verbale","V",[[5,"Babille, sourit, suit du regard"],[4,"Pleurs consolables, irritable"],[3,"Pleurs à la douleur, difficiles à consoler"],[2,"Gémit à la douleur"],[1,"Aucune"]]],
+["Réponse motrice","M",[[6,"Mouvements spontanés normaux"],[5,"Retrait au toucher"],[4,"Retrait à la douleur"],[3,"Flexion anormale"],[2,"Extension"],[1,"Aucune"]]]]};
+let mode="a",sel={},hist=[],pup=null;
+try{const h=JSON.parse(localStorage.getItem("gcs"));if(Array.isArray(h))hist=h}catch(e){}
+const keep=()=>{try{localStorage.setItem("gcs",JSON.stringify(hist))}catch(e){}};
+function btn(html,on,fn){const b=document.createElement("button");b.innerHTML=html;b.setAttribute("aria-pressed",on);b.onclick=fn;return b}
+function group(title,cls,list){const h=document.createElement("h2");h.textContent=title;const d=document.createElement("div");d.className=cls;d.append(...list);$("#items").append(h,d)}
+function cur(){
+const k=["Y","V","M"];if(!k.every(x=>x in sel))return null;
+const nt=k.some(x=>sel[x]==="NT"),t=nt?null:k.reduce((s,x)=>s+sel[x],0);
+return{mode,Y:sel.Y,V:sel.V,M:sel.M,t,pup}}
+const txt=r=>`Y${r.Y} V${r.V} M${r.M}`+(r.pup!=null?`, pupilles aréactives : ${r.pup}`+(r.t!=null?`, GCS-P ${r.t-r.pup}/15`:""):"")+(r.mode=="p"?" (pédiatrique)":"");
+function draw(){
+document.querySelectorAll("#mode button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m==mode));
+$("#items").innerHTML="";
+for(const[title,k,opts]of DATA[mode])group(title,"opts",[...opts,["NT","Non testable"]].map(([v,l])=>btn(`<b>${v}</b><span>${l}</span>`,sel[k]===v,()=>{sel[k]=v;draw()})));
+group("Pupilles aréactives à la lumière (facultatif)","row",["Aucune","Une","Les deux"].map((l,i)=>btn(l,pup===i,()=>{pup=pup===i?null:i;draw()})));
+const r=cur(),res=$("#res");let c="",sev="Cotez les trois réponses",al="";
+if(r){
+if(r.t==null)sev="Total non calculable : notez chaque composante";
+else if(r.t<=8){c="--bad";sev="Atteinte sévère (3 à 8)";al="Score ≤ 8 : évaluez sans délai les voies aériennes et appelez un médecin réanimateur."}
+else if(r.t<=12){c="--mid";sev="Atteinte modérée (9 à 12)"}
+else{c="--ok";sev="Atteinte légère (13 à 15)"}
+const p=hist[0];
+if(p&&p.mode==mode){
+const drop=["Y","V","M"].filter(k=>r[k]!=="NT"&&p[k]!=="NT"&&r[k]<p[k]);
+const more=r.pup!=null&&p.pup!=null&&r.pup>p.pup;
+if(drop.length||more)al="Aggravation depuis la dernière évaluation ("+[...drop,...(more?["pupilles"]:[])].join(", ")+") : prévenez le médecin. "+al}}
+res.style.setProperty("--c",c?`var(${c})`:"");if(!c)res.style.removeProperty("--c");
+$("#tot").textContent=r&&r.t!=null?r.t+"/15":"–";
+$("#sev").textContent=sev;$("#det").textContent=r?txt(r):"";$("#alert").textContent=al;
+$("#save").disabled=!r;
+$("#hist").innerHTML="";
+for(const h of hist){const li=document.createElement("li");li.textContent=`${h.d} : ${h.t!=null?h.t+"/15":"total NT"}, ${txt(h)}`;$("#hist").append(li)}
+if(!hist.length)$("#hist").innerHTML="<li>Aucune évaluation. Cotez puis enregistrez pour suivre l’évolution.</li>";
+$("#copy").disabled=!hist.length}
+document.querySelectorAll("#mode button").forEach(b=>b.onclick=()=>{if(b.dataset.m!=mode){mode=b.dataset.m;sel={};draw()}});
+$("#save").onclick=()=>{const r=cur();if(!r)return;r.d=new Date().toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});hist.unshift(r);keep();sel={};pup=null;draw()};
+$("#clear").onclick=()=>{sel={};pup=null;draw()};
+let armed;
+$("#new").onclick=e=>{const b=e.target;if(!armed){b.textContent="Confirmer : effacer l’historique";armed=setTimeout(()=>{armed=0;b.textContent="Nouveau patient"},4000);return}
+clearTimeout(armed);armed=0;b.textContent="Nouveau patient";hist=[];sel={};pup=null;$("#out").innerHTML="";keep();draw()};
+$("#copy").onclick=()=>{const t="Score de Glasgow MH\n"+[...$("#hist").children].map(l=>l.textContent).join("\n");
+const a=document.createElement("textarea");a.value=t;a.readOnly=true;$("#out").replaceChildren(a);a.select();
+const done=()=>$("#copy").textContent="Compte rendu copié";
+try{navigator.clipboard.writeText(t).then(done,()=>{})}catch(e){}
+setTimeout(()=>$("#copy").textContent="Copier le compte rendu",2500)};
+if(hist[0])mode=hist[0].mode;
+draw();
+</script>
+</body>
+</html>
